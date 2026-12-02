@@ -1,0 +1,56 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.92\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily,
+			window/.style={draw=black!80, line width=0.8pt, fill=white, rounded corners=3pt},
+			header/.style={fill=gray!12, draw=black!40, line width=0.5pt, rounded corners=2pt},
+			panel/.style={draw=gray!35, fill=gray!3, rounded corners=2pt, line width=0.5pt},
+			callout/.style={draw=gray!70, fill=white, line width=0.5pt, font=\scriptsize\sffamily, align=left, inner sep=4pt, rounded corners=2pt},
+			btn/.style={draw=black!70, line width=0.5pt, rounded corners=1.5pt, align=center, font=\tiny\bfseries, inner sep=2.8pt},
+			arrow/.style={-{Stealth[length=2mm]}, draw=gray!70, line width=0.6pt}
+			]
+
+			\draw[window] (0, 0) rectangle (9.8, 6.4);
+
+			\draw[header] (0, 5.8) rectangle (9.8, 6.4);
+			\node[anchor=west, font=\footnotesize\bfseries\ttfamily] at (0.3, 6.1) {\projectNameFormatted\ --- Manager};
+			\draw[fill=gray!40] (9.4, 6.1) circle (0.13cm);
+
+			\draw[panel] (0.4, 3.5) rectangle (9.4, 5.55);
+			\node[anchor=west, font=\small\bfseries, text=green!55!black] at (0.6, 5.15) {Trusted Peripherals};
+
+			\node[anchor=west, font=\scriptsize\ttfamily] at (0.6, 4.65) {Logitech K120 Keyboard [VID\_046D : PID\_C31C]};
+			\node[btn, fill=red!10, text=red!70!black] (rev1) at (8.55, 4.65) {Revoke};
+
+			\draw[draw=gray!20, line width=0.4pt] (0.6, 4.35) -- (9.2, 4.35);
+
+			\node[anchor=west, font=\scriptsize\ttfamily] at (0.6, 4.0) {Internal Laptop Keyboard [VID\_04F2 : PID\_0833]};
+			\node[btn, fill=red!10, text=red!70!black] (rev2) at (8.55, 4.0) {Revoke};
+
+			\draw[panel] (0.4, 1.05) rectangle (9.4, 3.1);
+			\node[anchor=west, font=\small\bfseries, text=red!70!black] at (0.6, 2.7) {Blocked Peripherals};
+
+			\node[anchor=west, font=\scriptsize\ttfamily] at (0.6, 2.2) {Raspberry Pi Pico BadUSB [VID\_2E8A : PID\_000A]};
+			\node[btn, fill=teal!10, text=teal!70!black] (unb1) at (8.55, 2.2) {Unblock};
+
+			\draw[draw=gray!20, line width=0.4pt] (0.6, 1.9) -- (9.2, 1.9);
+
+			\node[anchor=west, font=\scriptsize\ttfamily] at (0.6, 1.55) {Unknown Microcontroller [VID\_16C0 : PID\_27DB]};
+			\node[btn, fill=teal!10, text=teal!70!black] (unb2) at (8.55, 1.55) {Unblock};
+
+			\draw[panel, fill=gray!7] (0.4, 0.2) rectangle (9.4, 0.75);
+			\node[anchor=west, font=\scriptsize\ttfamily, text=gray!80!black] (lbl_status) at (0.6, 0.475) {Daemon: ACTIVE \textbar\ Keys: 12,345 \textbar\ Flagged: 1};
+			\node[btn, fill=gray!20] at (8.55, 0.475) {Close};
+
+			\node[callout] (c_revoke) at (11.8, 4.65) {\textbf{User Control (Nielsen \#3)}\\\textit{Instant device management}\\\textit{without manually editing files}};
+			\draw[arrow] (c_revoke.west) -- (rev1.east);
+
+			\node[callout] (c_status) at (-2.0, 0.475) {\textbf{System Status (Nielsen \#1)}\\\textit{Continuous feedback on}\\\textit{the state of the daemon}};
+			\draw[arrow] (c_status.east) -- (lbl_status.west);
+
+		\end{tikzpicture}%
+	}
+	\caption{Annotated wireframe of the Manager dashboard}
+	\label{fig:wireframe_manager}
+\end{figure}

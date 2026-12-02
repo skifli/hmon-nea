@@ -1,0 +1,109 @@
+\subsection{Usability Features \& Interface Design}
+\speclabel{AO3.2.2c}
+
+Security software requires good design: if alerts are ambiguous or need specialist technical knowledge to understand, users will either choose the wrong options or disable the application entirely. To ensure \projectNameFormatted\ has good security as well as low friction, the user interface was designed using Human-Computer Interaction (HCI) principles.
+
+\subsubsection{HCI Design Principles}
+
+The interface uses three core HCI models:
+
+\begin{enumerate}
+	\item \textbf{Jakob Nielsen's usability heuristics:}
+	      \begin{itemize}[leftmargin=*, nosep]
+		      \item \textit{Visibility of System Status (Heuristic \#1):} The software runs unobtrusively in the Windows tray, using a dynamic icon (e.g., green shield for active protection, red for alerts) with real-time counters in the dashboard.
+		      \item \textit{User Control and Freedom (Heuristic \#3):} The Device Manager includes \textit{[Revoke]} and \textit{[Unblock]} controls, giving the user an immediate undo mechanism if they accidentally approve an untrusted peripheral.
+		      \item \textit{Recognition rather than Recall (Heuristic \#6):} The system does not use raw USB hardware strings but rather recognisable human-readable names (e.g., ``Logitech K120 Keyboard'')---akin to how domain names work as opposed to IP addresses.
+	      \end{itemize}
+	\item \textbf{Hick's Law:} The time it takes to make a decision increases logarithmically with the number of choices. During a suspected attack, presenting a complex variety of rules causes user paralysis. The modal should only provide three colour-coded buttons: \textit{[Block Device]}, \textit{[Allow Once]}, and \textit{[Trust Always]}.
+	\item \textbf{Progressive disclosure:} Non-technical users (\stakeholdersTU) are presented with clear summaries explaining that input was blocked, while power users (\stakeholdersPU) can view the actual metrics (i.e., Words Per Minute and interval variance $s^2$).
+\end{enumerate}
+
+\subsubsection{Alert Wireframe}
+
+Figure~\ref{fig:wireframe_alert} shows the alert modal triggered by Thread~3 when a BadUSB attack is flagged.
+
+\input{assets/diagrams/3_wireframe-alert.tex}
+
+\paragraph{Design Rationale for the Alert Modal:}
+\begin{itemize}[leftmargin=*, nosep]
+	\item \textbf{Colour \& typography:} A high-contrast red banner immediately signals to the user that something is wrong. The text elements are ordered in a top-down hierarchy: threat title $\rightarrow$ device name $\rightarrow$ hardware identifiers $\rightarrow$ buttons.
+	\item \textbf{Non-focusing windows:} To satisfy \stakeholdersPU's gaming requirements, the window renders the alert visibly above full-screen windows without stealing focus.
+	\item \textbf{Action triad:}
+	      \begin{itemize}[leftmargin=*, nosep]
+		      \item \textit{[Block Device] (Red):} Confirms the threat, permanently blacklisting the device and preventing further input.
+		      \item \textit{[Allow Once] (Teal):} Grants temporary access through RAM. This addresses \stakeholdersTU's presentation clicker requirement, allowing hardware to temporarily function without cluttering the database permanently.
+		      \item \textit{[Trust Always] (Green):} Permanently adds the device, ensuring that it will never prompt the user again.
+	      \end{itemize}
+\end{itemize}
+
+\subsubsection{Dashboard Wireframe}
+
+Figure~\ref{fig:wireframe_manager} shows the management dashboard, which can be opened through the system tray context menu.
+
+\input{assets/diagrams/3_wireframe-manager.tex}
+
+\paragraph{Design Rationale for the Dashboard:}
+\begin{itemize}[leftmargin=*, nosep]
+	\item \textbf{Split architecture:} The dashboard visually separates the trusted and blocked hardware using distinct panels. This helps to reduce ambiguity during configuration.
+	\item \textbf{Zero-CLI management:} Users can view all remembered hardware and toggle trust with just a few clicks, completely removing the need to open the terminal or manually edit configuration files.
+	\item \textbf{Continuous telemetry:} The bottom status bar provides live details including total keystrokes intercepted, reassuring the user that the background protection is active.
+\end{itemize}
+
+\subsubsection{System Tray \& Notifications}
+
+To ensure \projectNameFormatted\ operates unobtrusively:
+\begin{itemize}[leftmargin=*, nosep]
+	\item \textbf{Tray icon:} The program registers an icon in the Windows system tray. Right-clicking displays a context menu: \textit{[Device Manager]}, \textit{[View Security Logs]}, \textit{[Toggle Silent Mode]}, and \textit{[Exit]}.
+	\item \textbf{Silent mode:} When activated, this mode suppresses non-critical notifications to the tray so that focus is not interrupted.
+\end{itemize}
+
+\subsubsection{Usability Features Justification}
+
+Table~\ref{tab:usability_matrix} summarises how each feature is made for the stakeholder needs and HCI design principles.
+
+	{\small
+		\renewcommand{\arraystretch}{1.25}
+		\begin{xltabular}{\textwidth}{@{} P{2.8cm} P{3.2cm} L L @{}}
+			\caption{Usability Features and HCI Justifications} \label{tab:usability_matrix} \\
+			\toprule
+			\textbf{Usability Feature} & \textbf{HCI Principle} & \textbf{Purpose} & \textbf{Stakeholder Benefit} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Usability Feature} & \textbf{HCI Principle} & \textbf{Purpose} & \textbf{Stakeholder Benefit} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{4}
+
+			\textbf{Three-Button Alert} &
+			Hick's Law; colour psychology (Red, Teal, Green). &
+			Presents choices: permanent block, temporary pass, or permanent trust. &
+			Minimises friction during choices and prevents paralysis (\stakeholdersSU\ and \stakeholdersTU). \\
+			\addlinespace[0.6em]
+
+			\textbf{Session-Only Trust} &
+			Principle of least privilege. &
+			Permits temporary hardware in RAM without writing persistent records to disk. &
+			Reduces database bloat when connecting presentation clickers (\stakeholdersTU). \\
+			\addlinespace[0.6em]
+
+			\textbf{Progressive Disclosure} &
+			Layered complexity. &
+			Displays high-level explanations alongside low-level metrics ($s^2$ and WPM). &
+			Provides metrics for power users (\stakeholdersPU) while non-technical users are also provided clear summaries. \\
+			\addlinespace[0.6em]
+
+			\textbf{Single-Click Removal} &
+			User Control and Freedom (Nielsen \#3). &
+			Dedicated \textit{[Revoke]} button instantly untrusts hardware back to unverified. &
+			Allows users to easily reverse accidental approvals without having to manually edit files. \\
+			\addlinespace[0.6em]
+
+			\textbf{Non-focusing Alerts} &
+			Focus Preservation. &
+			Renders alerts without stealing active window focus. &
+			Prevents window interruption and input focus disruption (\stakeholdersPU). \\
+		\end{xltabular}
+	}

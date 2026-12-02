@@ -1,0 +1,50 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.90\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily\small,
+			node distance=1.1cm and 1.8cm,
+			box/.style={rectangle, draw=gray!70, rounded corners=3pt, minimum height=0.9cm, minimum width=3.2cm, align=center, fill=white, line width=0.6pt},
+			algo/.style={box, fill=blue!6, draw=blue!40, line width=0.8pt, font=\bfseries\small},
+			proc/.style={box, fill=gray!5},
+			dec/.style={diamond, draw=gray!70, aspect=2.0, align=center, fill=orange!8, line width=0.6pt, font=\scriptsize\sffamily},
+			arrow/.style={-{Stealth[length=2.2mm]}, draw=gray!80, line width=0.7pt}
+			]
+
+			\node[algo] (a4) {Algorithm 4: \texttt{LoadWhitelist}\\Parses \texttt{whitelist.json} on boot};
+			\node[proc, below=0.8cm of a4] (init) {In-Memory \texttt{DeviceNode} List\\Pre-cached in RAM ($O(1)$)};
+
+			\node[proc, below=1.0cm of init] (input) {USB Keystroke Event\\(\texttt{WM\_KEYDOWN} / Raw Input)};
+			\node[algo, below=0.8cm of input] (a1) {Algorithm 1: \texttt{HookCallback}\\$O(1)$ Hook Dispatcher};
+
+			\node[proc, left=1.2cm of a1, fill=green!8] (pass) {Allowed Immediately\\(\texttt{CallNextHookEx})};
+			\node[proc, right=1.2cm of a1, fill=red!8] (drop) {Suppressed Immediately\\(Return \texttt{1})};
+
+			\node[algo, below=1.2cm of a1] (a2) {Algorithm 2: \texttt{EnqueueTimestamp}\\Circular Buffer ($M=15$)};
+			\node[algo, below=1.0cm of a2] (a3) {Algorithm 3: \texttt{EvaluateHeuristics}\\Calculates $\bar{x}$ and $s^2$};
+
+			\node[dec, below=0.9cm of a3] (dec_attack) {Attack Flagged?};
+			\node[proc, below=0.9cm of dec_attack, fill=red!10] (block_action) {Update Node to \texttt{BLOCKED}\\Tell UI Thread to send an alert};
+
+			\draw[arrow] (a4) -- node[right, font=\scriptsize] {Populates} (init);
+
+			\draw[arrow] (init.west) to[out=210, in=145] node[left=2pt, font=\scriptsize] {Queried by} (a1.north west);
+			\draw[arrow] (input) -- (a1);
+
+			\draw[arrow] (a1) -- node[above, font=\scriptsize] {\texttt{TRUSTED}} (pass);
+			\draw[arrow] (a1) -- node[above, font=\scriptsize] {\texttt{BLOCKED}} (drop);
+			\draw[arrow] (a1) -- node[right, font=\scriptsize] {\texttt{UNVERIFIED}} (a2);
+			\draw[arrow] (a2) -- node[right, font=\scriptsize] {Into sliding window} (a3);
+			\draw[arrow] (a3) -- (dec_attack);
+			\draw[arrow] (dec_attack) -- node[right, font=\scriptsize] {Yes ($s^2 < \theta$)} (block_action);
+			\draw[arrow] (dec_attack.west) -| node[pos=0.25, above, font=\scriptsize] {No (Human)} ($(pass.south)+(-0.5,0)$) |- (pass.south);
+
+			\draw[arrow, dashed, draw=red!70!black] (block_action.east) -|
+			node[pos=0.25, above=2pt, font=\scriptsize, text=red!70!black] {Updates in-memory status table}
+			($(drop.east)+(1.0,0)$) -- (drop.east);
+
+		\end{tikzpicture}%
+	}
+	\caption{Combined solution flowchart}
+	\label{fig:master_solution_flowchart}
+\end{figure}

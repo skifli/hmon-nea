@@ -1,9 +1,9 @@
-\subsection{Problem Definition}
+\subsection{Problem Definition} \label{sec:problem_definition}
 \speclabel{AO3.1.3b}
 
 \subsubsection{Problem Context}
 
-The USB (Universal Serial Bus) specification was initially standardised in 1996 by the USB Implementers Forum (USB-IF) \cite{usb10spec}. It was designed under many foundational premises---relevant to us are the ones that prioritised the convenience of plug-and-play, and backwards compatibility with physically secure operating environments. By superseding legacy communication protocols---such as PS/2 (for peripheral input), and RS-232 (for serial transport)---USB managed to do what was not done before: abstract away low-level hardware differences to create a universal, host-controlled, tiered-star topology, that used standard descriptor negotiation.
+The USB (Universal Serial Bus) specification was initially standardised in 1996 by the USB Implementers Forum (USB-IF) \cite{usb10spec}. It was designed under many foundational premises---relevant to us are the ones that prioritised the convenience of plug-and-play, and backwards compatibility with physically secure operating environments. By superseding legacy communication protocols---such as PS/2 (for peripheral input), and RS-232 (for serial transport)---USB managed to do what was not done before: abstract away low-level hardware differences to create a universal, host-controlled topology, that used enumeration.
 
 When a device connects to a USB port, the controller in the host initiates part of the USB protocol called the hardware enumeration sequence (over ``default Control Endpoint Zero \texttt{EP0}''). The host issues standardised \texttt{GET\_DESCRIPTOR} requests to determine the peripheral's requirements, and the peripheral responds with a hierarchical series of descriptors:
 
@@ -15,7 +15,7 @@ When a device connects to a USB port, the controller in the host initiates part 
 
 When an interface reports a Class code of \texttt{0x03}, Subclass \texttt{0x01}, and Protocol \texttt{0x01}, the host OS recognises the device as a standard Human Interface Device (HID) Boot Keyboard \cite{usbSpecBC03h}.
 
-But what if it isn't? Crucially, the USB protocol specifications enforce no authentication, or mutual hardware identity attestation during this enumeration handshake. As well as this, all modern operating systems rely implicitly on the integrity of the reported descriptors, automatically trusting them without user verification. Consequently, the whole operating system's security architecture operates on an axiom of implicit trust: any peripheral that can (even just claim to) adhere to the HID protocol is granted instantaneous authority to act as a trusted \textbf{human} input device---even if it is not.
+But what if it isn't? The USB protocol specifications enforce no authentication during this enumeration handshake. As well as this, all modern operating systems rely implicitly on the integrity of the reported descriptors, automatically trusting them without user verification. Consequently, the whole operating system's security architecture operates on implicit trust: any peripheral that can (even just claim to) adhere to the HID protocol is granted instantaneous authority to act as a trusted \textbf{human} input device---even if it is not.
 
 \subsubsection{The Vulnerability}
 
@@ -24,7 +24,7 @@ This blind spot in the trust model is not a fault of the USB protocol per se, bu
 This exploit relies on the physical and mechanical disparity between humans entering keystrokes on a keyboard, and synthetic streams from a microcontroller:
 
 \begin{enumerate}
-	\item \textbf{Human (jittered):} Natural typing rates have a wide range---in one study of 136 million keystrokes from 168,000 volunteers, the average user typed 52 WPM (words per minute) \cite{dhakal2018observations}. Many factors affect this - from more superficial criteria like age, to more complex ones such as motor-neuron latency. When humans type, the Inter-Keystroke Intervals (that is the time spent \textit{between} keystrokes) also vary - not just between individuals, but also in a way that exhibits high variance. That is, it is extremely unlikely for every single keystroke in a set interval to have the exact same time spent between key presses. This makes sense as we are constantly moving our hands around the keyboard when typing, and so the distance required to move to the same key is always changing, and therefore so is the time it takes to get there, resulting in $\sigma^2 > 0$.
+	\item \textbf{Human (jittered):} Natural typing rates have a wide range---in one study of 136 million keystrokes from 168,000 volunteers, the average user typed 52 WPM (words per minute) \cite{dhakal2018observations}. Many factors affect this---from more superficial criteria like age, to more complex ones such as biologically controlled motor-neuron latency. When humans type, the Inter-Keystroke Intervals (that is the time spent \textit{between} keystrokes) also vary---not just between individuals, but also in a way that exhibits high variance. That is, it is extremely unlikely for every single keystroke in a set interval to have the exact same time spent between key presses. This makes sense as we are constantly moving our hands around the keyboard when typing, and so the distance required to move to the same key is always changing, and therefore so is the time it takes to get there, resulting in $\sigma^2 > 0$.
 	\item \textbf{Microcontroller (deterministic):} A programmable microcontroller can send synthetic input payloads directly at the theoretical polling limit of the USB bus---equivalent to (sustained) typing speeds exceeding 1,000\,\text{WPM}. It follows then that Inter-Keystroke-Intervals are constant, and so then their variance is essentially null---unless their creator has added in (pseudo-)random intervals in an attempt to try and make the fabricated inputs look slightly more legitimate. As defences against these attacks are fleetingly rare at a non-corporate level, usually this would not be the case, meaning $\sigma^2 \approx 0$.
 \end{enumerate}
 
@@ -64,7 +64,7 @@ Because the existing defences operate downstream of the true root of the securit
 
 \input{assets/diagrams/2_proposed-solution.tex}
 
-To eliminate the hardware-level gap of trust demonstrated in Figure~\ref{fig:security_gap}, my project proposes \projectNameFormatted. Rather than attempting later inspection of already-downloaded files, it operates between the low-level hardware and the higher-level applications, as illustrated in Figure~\ref{fig:proposed_solution}.
+To tackle the gap of trust demonstrated in Figure~\ref{fig:security_gap}, my project proposes \projectNameFormatted. Rather than attempting later inspection of already-downloaded files, it operates between the low-level hardware and the higher-level applications, as illustrated in Figure~\ref{fig:proposed_solution}.
 
 The components of \projectNameFormatted\ address four fundamental requirements:
 \begin{enumerate}

@@ -1,0 +1,47 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.95\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily,
+			window/.style={draw=black!80, line width=0.8pt, fill=white, rounded corners=3pt},
+			header/.style={fill=gray!12, draw=black!40, line width=0.5pt, rounded corners=2pt},
+			panel/.style={draw=gray!35, fill=gray!3, rounded corners=2pt, line width=0.5pt},
+			callout/.style={draw=gray!70, fill=white, line width=0.5pt, font=\scriptsize\sffamily, align=left, inner sep=4pt, rounded corners=2pt},
+			btn/.style={draw=black!70, line width=0.6pt, rounded corners=2pt, align=center, font=\footnotesize\bfseries, inner sep=4.5pt},
+			arrow/.style={-{Stealth[length=2mm]}, draw=gray!70, line width=0.6pt}
+			]
+
+			\draw[window] (0, 0) rectangle (10.6, 7.0);
+
+			\draw[header] (0, 6.4) rectangle (10.6, 7.0);
+			\node[anchor=west, font=\footnotesize\bfseries\ttfamily] at (0.3, 6.7) {\projectNameFormatted\ --- Alert};
+			\draw[fill=gray!40] (10.2, 6.7) circle (0.13cm);
+
+			\node[draw=red!75!black, fill=red!12, rounded corners=2pt, font=\scriptsize\bfseries, text=red!75!black, inner sep=2pt] at (0.65, 5.8) {!};
+			\node[anchor=west, font=\normalsize\bfseries, text=red!75!black] at (0.95, 5.8) {Suspicious Input Intercepted};
+			\draw[line width=0.4pt, draw=gray!25] (0.4, 5.4) -- (10.2, 5.4);
+
+			\draw[panel] (0.4, 2.0) rectangle (10.2, 5.15);
+			\node[anchor=west, font=\small] at (0.6, 4.75) {\textbf{Identified Device:} Generic Microcontroller Keyboard};
+			\node[anchor=west, font=\footnotesize\ttfamily] at (0.6, 4.25) {Hardware Details: VID\_16C0 \& PID\_27DB (Port 2)};
+			\node[anchor=west, font=\footnotesize\ttfamily] at (0.6, 3.75) {Observed Metrics: 620 WPM \textbar\ Variance ($s^2$): 0.12 ms$^2$};
+
+			\node[anchor=north west, text width=9.4cm, font=\scriptsize, text=gray!85!black] at (0.6, 3.3) {
+				This device is inputting keystrokes faster and more uniformly than humanly possible. Keystrokes from this specific device have been suppressed to protect your system.
+			};
+
+			\node[btn, fill=red!10, text width=2.9cm] (b_block) at (1.95, 1.0) {Block Device\\{\tiny (Permanent Blacklist)}};
+			\node[btn, fill=teal!10, text width=2.9cm] (b_once) at (5.3, 1.0) {Allow Once\\{\tiny (RAM Only)}};
+			\node[btn, fill=green!12, text width=2.9cm] (b_trust) at (8.65, 1.0) {Trust Always\\{\tiny (Permanent Whitelist)}};
+
+			\node[callout] (c_meta) at (-2.0, 4.25) {\textbf{Progressive Disclosure}\\\textit{Shows both human name}\\\textit{and low-level metrics}};
+			\draw[arrow] (c_meta.east) -- (0.4, 4.25);
+
+			\node[callout] (c_buttons) at (12.1, 1.0) {\textbf{Hick's Law Triad}\\\textit{3 colour-coded choices}\\\textit{prevent user paralysis}};
+			\draw[arrow] (c_buttons.west) -- (b_trust.east);
+
+		\end{tikzpicture}%
+	}
+	\caption{Annotated wireframe of the Threat Alert Modal dialog}
+	\label{fig:wireframe_alert}
+\end{figure}

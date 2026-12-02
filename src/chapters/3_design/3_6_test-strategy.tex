@@ -1,0 +1,250 @@
+\subsection{Testing Strategy}
+\speclabel{AO3.2.3a}
+
+To guarantee that \projectNameFormatted\ is mathematically sound and capable of operating without crashing or degrading the performance of the host, a two-stage testing strategy was decided on. Testing is divided into:
+\begin{enumerate}
+	\item \textbf{Iterative Development Testing (White-Box):} Unit-level verification of the C code alongside boundary conditions during actual development.
+	\item \textbf{Post-Development System Testing (Black-Box):} Integration and acceptance testing of the compiled binary against the 24 Measurable Success Criteria established in Table~\ref{tab:success_criteria}.
+\end{enumerate}
+
+\subsubsection{Iterative Development Test Plan}
+
+Table~\ref{tab:iterative_tests} details the test cases used during iterative development. Each test evaluates specific modules using normal, boundary, invalid, and extreme test data to ensure stability before proceeding to latter build phases.
+
+	{\small
+		\renewcommand{\arraystretch}{1.25}
+		\begin{xltabular}{\textwidth}{@{} l P{2.7cm} P{1.6cm} P{2.8cm} L L @{}}
+			\caption{Iterative Development Test Plan} \label{tab:iterative_tests} \\
+			\toprule
+			\textbf{ID} & \textbf{Target Module} & \textbf{Data Type} & \textbf{Test Input / Condition} & \textbf{Expected Outcome} & \textbf{Justification of Test Data} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{ID} & \textbf{Target Module} & \textbf{Data Type} & \textbf{Test Input / Condition} & \textbf{Expected Outcome} & \textbf{Justification of Test Data} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{6}
+
+			\textbf{IT1.1} &
+			\texttt{RegisterHooks} &
+			Normal &
+			Valid \texttt{HINSTANCE} passed on startup. &
+			Returns non-null \texttt{HHOOK}; registers \texttt{WH\_KEYBOARD\_LL}. &
+			Confirms the hook installs successfully in a normal operating environment. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT1.2} &
+			\texttt{RegisterHooks} &
+			Invalid &
+			Simulate a second instance of \projectNameFormatted\ launching. &
+			Detects mutex lock; logs warning; terminates duplicate gracefully. &
+			Ensures multiple daemons do not register competing hooks. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT2.1} &
+			\texttt{ParseRawInput} &
+			Normal &
+			Standard USB keyboard connected to Port~1. &
+			Resolves non-null \texttt{HANDLE hDevice} and extracts 4-char VID/PID. &
+			Confirms baseline enumeration and works as intended. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT2.2} &
+			\texttt{ParseRawInput} &
+			Boundary &
+			Two identical keyboards with identical VID/PID connected simultaneously. &
+			Assigns distinct \texttt{HANDLE} values based on unique paths. &
+			Proves cross-device spoofing is correctly handled. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT3.1} &
+			\texttt{HookCallback} &
+			Normal &
+			Keystroke from \texttt{STATE\_TRUSTED} device. &
+			Calls \texttt{CallNextHookEx}; returns within $<0.5\,\text{ms}$; no queued items. &
+			Verifies the latency guarantee for \stakeholdersPU. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT3.2} &
+			\texttt{HookCallback} &
+			Boundary &
+			Rapid burst of 50 keystrokes from \texttt{STATE\_BLOCKED} device. &
+			Returns \texttt{1} for every key; 0 keystrokes pass to OS; no cursor lag. &
+			Verifies keys are suppressed even under rapid injection. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT4.1} &
+			\texttt{QueueManager} &
+			Normal &
+			Push single \texttt{KeyEvent} into empty ring buffer. &
+			Locks mutex; writes to index 0; \texttt{head} becomes 1; \texttt{count} becomes 1. &
+			Verifies basic FIFO operations work as they should. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT4.2} &
+			\texttt{QueueManager} &
+			Boundary &
+			Push 256 events without the consumer thread running. &
+			Buffer saturates at capacity 256; oldest events dropped without a memory leak. &
+			Verifies memory usage is bounded when the consumer thread is starved. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT5.1} &
+			\texttt{CalcDelta} &
+			Normal &
+			Two timestamps: $t_1 = 1000\,\text{ms}$, $t_2 = 1050\,\text{ms}$. &
+			Calculates $\delta = 50.0\,\text{ms}$; appends to \texttt{deltas} array. &
+			Confirms calculations are occurring as they should. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT5.2} &
+			\texttt{CalcDelta} &
+			Invalid &
+			Held key generating typematic auto-repeat: $t_2 - t_1 = 0\,\text{ms}$. &
+			Detects $\delta \le 0.0$; returns \textbf{false}; interval discarded. &
+			Prevents typematic auto-repeat from affecting sample variance. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT6.1} &
+			\texttt{ComputeVariance} &
+			Boundary &
+			Buffer with $M=9$ intervals (under-sampled). &
+			Returns \textbf{false}; skips calculation until minimum $M \ge 10$ is reached. &
+			Enforces statistical sample size threshold before making decisions. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT6.2} &
+			\texttt{ComputeVariance} &
+			Extreme &
+			Microcontroller inputs: 14 intervals at identical $1.0\,\text{ms}$ spacing. &
+			Calculates $\bar{x} = 1.0\,\text{ms}$, $s^2 = 0.00\,\text{ms}^2$; returns \textbf{true} (Threat). &
+			Verifies the BadUSB detection works as it should. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT6.3} &
+			\texttt{ComputeVariance} &
+			Normal &
+			Human stream: 14 intervals ranging between $35\,\text{ms}$ and $90\,\text{ms}$. &
+			Calculates $\bar{x} \approx 52\,\text{ms}$, $s^2 \approx 42.5\,\text{ms}^2$; returns \textbf{false}. &
+			Confirms human input does not trigger false positives. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT7.1} &
+			\texttt{LoadWhitelist} &
+			Normal &
+			Valid \texttt{whitelist.json} with 2 entries. &
+			Allocates 2 \texttt{DeviceNode} items; sets status to \texttt{STATE\_TRUSTED}. &
+			Confirms successful startup loading of the configuration. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT7.2} &
+			\texttt{LoadWhitelist} &
+			Invalid &
+			Corrupted file containing malformed JSON syntax. &
+			An error is logged; default configuration is initialised. &
+			Proves resilience of the parser against file corruption. \\
+			\addlinespace[0.6em]
+
+			\textbf{IT7.3} &
+			\texttt{LoadWhitelist} &
+			Boundary &
+			Device entry with VID length $>4$ chars or path $>260$ characters. &
+			Validation fails so the remaining valid entries are loaded safely. &
+			Protects against buffer overflows from malformed JSON files. \\
+		\end{xltabular}
+	}
+
+\subsubsection{Post-Development System \& Acceptance Test Plan}
+
+Table~\ref{tab:system_tests} defines the acceptance test plan to be checked against the final compiled binary during Stage~4 (Evaluation). Each test is also linked to a criterion from Table~\ref{tab:success_criteria}.
+
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{xltabular}{\textwidth}{@{} l p{1.6cm} P{2.6cm} P{2.8cm} L @{}}
+	\caption{Post-Development System Acceptance Test Plan} \label{tab:system_tests} \\
+	\toprule
+	\textbf{Test ID} & \textbf{Criteria} & \textbf{Test Description} & \textbf{Test Action / Input} & \textbf{Expected Behaviour \& Pass Criteria} \\
+	\midrule
+	\endfirsthead
+
+	\toprule
+	\textbf{Test ID} & \textbf{Criteria} & \textbf{Test Description} & \textbf{Test Action / Input} & \textbf{Expected Behaviour \& Pass Criteria} \\
+	\midrule
+	\endhead
+
+	\tablecontinuation{5}
+
+	\textbf{ST1.1} & \textbf{SC1.1} & Insertion detection latency. & Connect a new keyboard to a USB port. & Device logged within $<500\,\text{ms}$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST1.2} & \textbf{SC1.2} & Metadata extraction. & Query connected keyboard in the GUI. & Displays exact VID and PID matching Windows Device Manager. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST1.3} & \textbf{SC1.3} & Port de-multiplexing. & Plug in two keyboards simultaneously. & Both devices appear as separate devices with discrete handles. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST1.4} & \textbf{SC1.4} & Disconnection cleanup. & Unplug a connected keyboard. & Node deallocation is logged within $<500\,\text{ms}$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST2.1} & \textbf{SC2.1} & Global hook interception. & Type test characters in Notepad. & Keystrokes pass through the hook and are logged as doing so. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST2.2} & \textbf{SC2.2} & BadUSB attack suppression. & Inject a payload at $1\,\text{ms}$ delay. & Input is flagged and all keys dropped. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST2.3} & \textbf{SC2.3} & Legitimate typing. & Type 200 words on a whitelisted keyboard. & No keys should be dropped. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST2.4} & \textbf{SC2.4} & Fail-safe termination. & Force-close \texttt{hmon.exe} through Task Manager mid-typing. & Keyboard remains fully functional without requiring a reboot. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST3.1} & \textbf{SC3.1} & Circular buffer saturation. & Send 20 keystrokes from an unverified keyboard. & Confirm the (debug) log shows the buffer reaches capacity 15 and wraps the head index. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST3.2} & \textbf{SC3.2} & Mean interval calculation. & Inject a synthetic stream at fixed $10\,\text{ms}$ intervals. & Output log records calculated mean $\bar{x} = 10.0\,\text{ms} \pm 0.5\,\text{ms}$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST3.3} & \textbf{SC3.3} & Variance calculation precision. & Use a pre-recorded benchmark array. & Computed $s^2$ matches the pre-calculated data points within $0.01\,\text{ms}^2$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST3.4} & \textbf{SC3.4} & Attack detection threshold. & Send stream with $s^2 = 0.5\,\text{ms}^2$ and $\bar{x} = 8\,\text{ms}$. & Threat flag raised within 15 keys; device state now \texttt{BLOCKED}. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST3.5} & \textbf{SC3.5} & Fast human typing benchmark. & Fast human typist enters text rapidly ($>90\,\text{WPM}$). & Zero false-positive flags raised; all input passes. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST4.1} & \textbf{SC4.1} & Persistent whitelist storage. & Click \textit{[Trust Always]} on an alert. & Device details written to \texttt{whitelist.json}; persists after restart. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST4.2} & \textbf{SC4.2} & Startup whitelist loading. & Restart daemon with a saved whitelist. & Approved devices immediately recognised in the GUI. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST4.3} & \textbf{SC4.3} & Volatile session-only trust. & Click \textit{[Allow Once]} on alert modal. & Device allowed for current session; resets to unverified on restart. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST4.4} & \textbf{SC4.4} & Single-click trust revocation. & Click \textit{[Revoke]} in Device Manager. & Device removed from whitelist; following input re-evaluated. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST5.1} & \textbf{SC5.1} & System tray icon. & Launch daemon in background. & Tray icon appears; right-click context menu opens correctly. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST5.2} & \textbf{SC5.2} & High-priority alert window. & Trigger BadUSB payload. & Alert window appears displaying device name, VID, PID, and metrics. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST5.3} & \textbf{SC5.3} & Alert window button handling. & Click each button in independent tests. & Device changes to correct state (\texttt{BLOCKED}, \texttt{SESSION}, \texttt{TRUSTED}). \\
+	\addlinespace[0.6em]
+
+	\textbf{ST5.4} & \textbf{SC5.4} & Focus preservation during games. & Run a full-screen game; trigger a warning. & Active game window does not minimise or lose keyboard focus. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST6.1} & \textbf{SC6.1} & Input latency benchmarking. & Measure hook latency. & Mean latency must be $<500\,\mu\text{s}$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST6.2} & \textbf{SC6.2} & Idle memory footprint. & Monitor idle memory in Task Manager over 1 hour. & The memory must remain below $25\,\text{MB}$. \\
+	\addlinespace[0.6em]
+
+	\textbf{ST6.3} & \textbf{SC6.3} & Concurrent stability. & Type simultaneously on two keyboards at a high speed. & No race conditions or memory leaks should occur. \\
+\end{xltabular}
+}

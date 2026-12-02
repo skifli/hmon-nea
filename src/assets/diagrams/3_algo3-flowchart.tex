@@ -1,0 +1,38 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.75\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily\small,
+			node distance=0.9cm,
+			block/.style={rectangle, draw=gray!70, rounded corners=2pt, minimum height=0.75cm, minimum width=3.4cm, align=center, fill=white, line width=0.6pt},
+			decision/.style={diamond, draw=gray!70, aspect=2.0, align=center, fill=orange!8, line width=0.6pt, font=\scriptsize\sffamily},
+			term/.style={rounded corners=10pt, draw=gray!70, fill=gray!15, minimum height=0.65cm, minimum width=2.0cm, align=center, line width=0.6pt},
+			arrow/.style={-{Stealth[length=2mm]}, draw=gray!80, line width=0.6pt}
+			]
+
+			\node[term] (start) {Call: \texttt{EvaluateHeuristics}()};
+			\node[decision, below=0.7cm of start] (dec_sat) {\texttt{count} $\ge 10$?};
+			\node[term, right=1.2cm of dec_sat, fill=gray!10] (ret_false) {Return \textbf{false}\\(Under-sampled)};
+
+			\node[block, below=0.8cm of dec_sat] (mean) {Calculate Sample Mean:\\$\bar{x} = \frac{1}{K}\sum \delta_i$};
+			\node[block, below=0.7cm of mean] (var) {Calculate Sample Variance:\\$s^2 = \frac{1}{K-1}\sum (\delta_i - \bar{x})^2$};
+			\node[decision, below=0.8cm of var] (dec_eval) {$s^2 < \theta_{\text{var}} \land \bar{x} < \theta_{\text{int}}$?};
+
+			\node[block, below=0.9cm of dec_eval, fill=red!10] (block_dev) {Set \texttt{status} $\leftarrow$ \texttt{BLOCKED}\\Post \texttt{WM\_USER\_THREAT} to UI};
+			\node[term, below=0.7cm of block_dev] (ret_true) {Return \textbf{true} (Attack Flagged)};
+			\node[term, left=1.2cm of dec_eval, fill=green!10] (ret_benign) {Return \textbf{false}\\(Human Typing)};
+
+			\draw[arrow] (start) -- (dec_sat);
+			\draw[arrow] (dec_sat) -- node[right, font=\scriptsize] {Yes} (mean);
+			\draw[arrow] (dec_sat) -- node[above, font=\scriptsize] {No} (ret_false);
+			\draw[arrow] (mean) -- (var);
+			\draw[arrow] (var) -- (dec_eval);
+			\draw[arrow] (dec_eval) -- node[right, font=\scriptsize] {Yes (Robotic)} (block_dev);
+			\draw[arrow] (dec_eval) -- node[above, font=\scriptsize] {No} (ret_benign);
+			\draw[arrow] (block_dev) -- (ret_true);
+
+		\end{tikzpicture}%
+	}
+	\caption{Flowchart for Algorithm 3: Heuristic Detection Engine}
+	\label{fig:algo3_flowchart}
+\end{figure}

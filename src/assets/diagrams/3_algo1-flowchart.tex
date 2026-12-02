@@ -1,0 +1,36 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.75\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily\small,
+			node distance=1.0cm,
+			block/.style={rectangle, draw=gray!70, rounded corners=2pt, minimum height=0.8cm, minimum width=3.2cm, align=center, fill=white, line width=0.6pt},
+			decision/.style={diamond, draw=gray!70, aspect=2.2, align=center, fill=orange!8, line width=0.6pt, font=\scriptsize\sffamily},
+			term/.style={rounded corners=10pt, draw=gray!70, fill=gray!15, minimum height=0.7cm, minimum width=2.2cm, align=center, line width=0.6pt},
+			arrow/.style={-{Stealth[length=2mm]}, draw=gray!80, line width=0.6pt}
+			]
+
+			\node[term] (start) {Event: \texttt{WM\_KEYDOWN}};
+			\node[block, below=0.7cm of start] (resolve) {Extract \texttt{hDevice} \& Lookup Node};
+			\node[decision, below=0.8cm of resolve] (check) {\texttt{node.status}?};
+
+			\node[block, left=1.2cm of check, fill=green!8] (trusted) {Call \texttt{CallNextHookEx}\\(Pass keystroke)};
+			\node[block, right=1.2cm of check, fill=red!8] (blocked) {Return \texttt{1}\\(Suppress keystroke)};
+
+			\node[block, below=1.1cm of check, fill=blue!8] (unverified) {Push to \texttt{ThreadQueue}\\Call \texttt{CallNextHookEx}};
+			\node[term, below=0.8cm of unverified] (end) {Exit Callback ($<0.5\,\text{ms}$)};
+
+			\draw[arrow] (start) -- (resolve);
+			\draw[arrow] (resolve) -- (check);
+			\draw[arrow] (check) -- node[above, font=\scriptsize] {\texttt{TRUSTED}} (trusted);
+			\draw[arrow] (check) -- node[above, font=\scriptsize] {\texttt{BLOCKED}} (blocked);
+			\draw[arrow] (check) -- node[right, font=\scriptsize] {\texttt{UNVERIFIED}} (unverified);
+			\draw[arrow] (trusted) |- (end);
+			\draw[arrow] (blocked) |- (end);
+			\draw[arrow] (unverified) -- (end);
+
+		\end{tikzpicture}%
+	}
+	\caption{Flowchart for Algorithm 1: Low-Level Hook}
+	\label{fig:algo1_flowchart}
+\end{figure}

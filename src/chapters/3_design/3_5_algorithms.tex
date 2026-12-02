@@ -1,0 +1,297 @@
+\subsection{Major Algorithms \& Verification}
+\speclabel{AO3.2.2b}
+
+To meet the constraints established in Section~\ref{sec:problem_definition}, \projectNameFormatted\ relies on four primary algorithms working together in a closed loop. Each algorithm is defined below using structured pseudocode, alongside a control-flow diagram and dry-run trace tables covering both normal execution and boundary conditions.
+
+\subsubsection{Algorithm 1: Low-Level Hook}
+
+\paragraph{Algorithmic Rationale \& Complexity:}
+This algorithm executes synchronously inside the Windows global hook chain on Thread~1. Because Windows monitors the callback with \texttt{LowLevelHooksTimeout}, this routine must maintain a strict $O(1)$ execution time. Therefore, it performs zero disk I/O or other blocking operations.
+
+\begin{algorithm}[H]
+	\DontPrintSemicolon
+	\SetAlgoVlined
+	\SetKwInOut{KwIn}{Input}
+	\SetKwInOut{KwOut}{Output}
+	\KwIn{$nCode$ (hook code), $wParam$ (message type), $lParam$ (pointer to \texttt{KBDLLHOOKSTRUCT})}
+	\KwOut{\texttt{LRESULT} ($1$ to suppress keystroke, or result of \texttt{CallNextHookEx})}
+	\BlankLine
+	\If{$nCode < 0$ \textbf{or} $wParam \ne \text{WM\_KEYDOWN}$}{
+		\Return \text{CallNextHookEx}(\text{NULL}, $nCode$, $wParam$, $lParam$)\;
+	}
+	$\mathit{hookStruct} \leftarrow (\text{PKBDLLHOOKSTRUCT})\,lParam$\;
+	$\mathit{devHandle} \leftarrow \text{GetActiveRawInputDeviceHandle}()$ \tcp*{Our own helper}
+	$\mathit{node} \leftarrow \text{QueryDeviceNode}(\mathit{devHandle})$\;
+	\If{$\mathit{node} = \text{NULL}$}{
+		$\mathit{node} \leftarrow \text{RegisterNewDeviceNode}(\mathit{devHandle})$\;
+	}
+	\Switch{$\mathit{node}.\mathit{status}$}{
+		\Case{\text{STATE\_TRUSTED}, \text{STATE\_SESSION}}{
+			\Return \text{CallNextHookEx}(\text{NULL}, $nCode$, $wParam$, $lParam$)\;
+		}
+		\Case{\text{STATE\_BLOCKED}}{
+			\Return 1 \tcp*{Drop the malicious keystroke}
+		}
+		\Case{\text{STATE\_UNVERIFIED}}{
+			$t_{now} \leftarrow \text{QueryPerformanceCounterMicroseconds}()$\;
+			$\mathit{event} \leftarrow \text{CreateKeyEvent}(\mathit{devHandle}, \mathit{hookStruct}.\mathit{vkCode}, t_{now})$\;
+			\text{EnqueueThreadSafeQueue}($\mathit{event}$)\;
+			\Return \text{CallNextHookEx}(\text{NULL}, $nCode$, $wParam$, $lParam$)\;
+		}
+	}
+	\caption{Low-Level Hook Pseudocode}
+	\label{algo:hook_proc}
+\end{algorithm}
+
+\input{assets/diagrams/3_algo1-flowchart.tex}
+
+\paragraph{Dry Run Trace Table:}
+Table~\ref{tab:trace_algo1} simulates three keypresses arriving from three different devices to show that the routing logic behaves deterministically.
+
+	{\small
+		\renewcommand{\arraystretch}{1.2}
+		\begin{xltabular}{\textwidth}{@{} c P{2.5cm} c P{2.5cm} P{2.5cm} L @{}}
+			\caption{Dry Run Trace Table for Algorithm 1} \label{tab:trace_algo1} \\
+			\toprule
+			\textbf{Step} & \textbf{Incoming Event} & \textbf{\texttt{hDevice}} & \textbf{\texttt{node.status}} & \textbf{Queue Action} & \textbf{Returned \texttt{LRESULT}} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Step} & \textbf{Incoming Event} & \textbf{\texttt{hDevice}} & \textbf{\texttt{node.status}} & \textbf{Queue Action} & \textbf{Returned \texttt{LRESULT}} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{6}
+
+			1 & KeyDown('A') & \texttt{0x01A0} & \texttt{TRUSTED} & None (Bypassed) & \texttt{CallNextHookEx} (Allowed) \\
+			2 & KeyDown('R') & \texttt{0x02F4} & \texttt{BLOCKED} & None (Suppressed) & \texttt{1} (Dropped) \\
+			3 & KeyDown('X') & \texttt{0x03B8} & \texttt{UNVERIFIED} & Pushed to Ring Buffer & \texttt{CallNextHookEx} (Probationary) \\
+		\end{xltabular}
+	}
+
+\subsubsection{Algorithm 2: Circular Timing Buffer}
+
+\paragraph{Algorithmic Rationale \& Complexity:}
+To maintain a continuous sliding window of the last $M=15$ keystrokes without shifting elements in memory ($O(M)$), Algorithm~\ref{algo:buffer_enqueue} uses a circular buffer, guaranteeing $O(1)$ insertion. It also filters typematic repeat events ($\delta \le 0.0\,\text{ms}$) caused by held keys.
+
+\begin{algorithm}[H]
+	\DontPrintSemicolon
+	\SetAlgoVlined
+	\KwIn{Pointer to \texttt{TimingBuffer} $B$, current timestamp $t_k$}
+	\KwOut{\texttt{BOOL} (\textbf{true} if delta was valid and recorded, \textbf{false} if ignored)}
+	\BlankLine
+	\If{$B.\mathit{count} > 0$}{
+		$\mathit{prevIndex} \leftarrow (B.\mathit{head} - 1 + M) \pmod M$\;
+		$t_{prev} \leftarrow B.\mathit{timestamps}[\mathit{prevIndex}]$\;
+		$\delta \leftarrow (t_k - t_{prev}) / 1000.0$ \tcp*{Convert microsecond delta to ms}
+		\If{$\delta \le 0.0$}{
+			\Return \textbf{false} \tcp*{Filter typematic repeat}
+		}
+		\eIf{$B.\mathit{count} < M$}{
+			$\mathit{deltaIndex} \leftarrow B.\mathit{count} - 1$\;
+		}{
+			$\mathit{deltaIndex} \leftarrow (B.\mathit{head} - 1 + (M - 1)) \pmod{(M - 1)}$\;
+		}
+		$B.\mathit{deltas}[\mathit{deltaIndex}] \leftarrow \delta$\;
+	}
+	$B.\mathit{timestamps}[B.\mathit{head}] \leftarrow t_k$\;
+	$B.\mathit{head} \leftarrow (B.\mathit{head} + 1) \pmod M$\;
+	\If{$B.\mathit{count} < M$}{
+		$B.\mathit{count} \leftarrow B.\mathit{count} + 1$\;
+	}
+	\Return \textbf{true}\;
+	\caption{Circular Ring Buffer}
+	\label{algo:buffer_enqueue}
+\end{algorithm}
+
+\input{assets/diagrams/3_algo2-flowchart.tex}
+
+\paragraph{Dry Run Trace Table:}
+Table~\ref{tab:trace_algo2} shows the transition where the circular write pointer wraps from index $14$ back to $0$ as the buffer reaches maximum capacity ($M=15$).
+
+	{\small
+		\renewcommand{\arraystretch}{1.2}
+		\begin{xltabular}{\textwidth}{@{} c c c c c c L @{}}
+			\caption{Dry Run Trace Table for Algorithm 2} \label{tab:trace_algo2} \\
+			\toprule
+			\textbf{Step} & \textbf{Event $t_k$ (ms)} & \textbf{$t_{prev}$ (ms)} & \textbf{$\delta$ (ms)} & \textbf{\texttt{B.head} (pre $\rightarrow$ post)} & \textbf{\texttt{B.count}} & \textbf{Action / State} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Step} & \textbf{Event $t_k$ (ms)} & \textbf{$t_{prev}$ (ms)} & \textbf{$\delta$ (ms)} & \textbf{\texttt{B.head} (pre $\rightarrow$ post)} & \textbf{\texttt{B.count}} & \textbf{Action / State} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{7}
+
+			14 & 1400.0 & 1300.0 & 100.0 & $13 \rightarrow 14$ & 14 & Buffer filling linearly \\
+			15 & 1500.0 & 1400.0 & 100.0 & $14 \rightarrow 0$ & 15 & \textbf{Buffer full; head wrapped to 0} \\
+			16 & 1600.0 & 1500.0 & 100.0 & $0 \rightarrow 1$ & 15 & Overwriting oldest timestamp at index 0 \\
+		\end{xltabular}
+	}
+
+\subsubsection{Algorithm 3: Heuristic Detection Engine}
+
+\paragraph{Algorithmic Rationale \& Complexity:}
+Executes asynchronously on Thread~2. Computes the sample mean ($\bar{x}$) and sample variance ($s^2$) across the recorded intervals. Because $M=15$ is a small constant, the time complexity is strictly bounded, consuming negligible CPU time.
+
+\begin{algorithm}[H]
+	\DontPrintSemicolon
+	\SetAlgoVlined
+	\KwIn{Pointer to \texttt{TimingBuffer} $B$, threshold $\theta_{var}$, threshold $\theta_{int}$}
+	\KwOut{\texttt{BOOL} (\textbf{true} if attack flagged, \textbf{false} if not)}
+	\BlankLine
+	\If{$B.\mathit{count} < 10$}{
+		\Return \textbf{false} \tcp*{Under-sampled; wait for window to fill}
+	}
+	$K \leftarrow B.\mathit{count} - 1$\;
+	$\mathit{sum} \leftarrow 0.0$\;
+	\For{$i \leftarrow 0$ \KwTo $K - 1$}{
+		$\mathit{sum} \leftarrow \mathit{sum} + B.\mathit{deltas}[i]$\;
+	}
+	$\bar{x} \leftarrow \mathit{sum} / K$\;
+	$\mathit{sumSqDiff} \leftarrow 0.0$\;
+	\For{$i \leftarrow 0$ \KwTo $K - 1$}{
+		$\mathit{diff} \leftarrow B.\mathit{deltas}[i] - \bar{x}$\;
+		$\mathit{sumSqDiff} \leftarrow \mathit{sumSqDiff} + (\mathit{diff} \times \mathit{diff})$\;
+	}
+	$s^2 \leftarrow \mathit{sumSqDiff} / (K - 1)$\;
+	\If{$s^2 < \theta_{var}$ \textbf{and} $\bar{x} < \theta_{int}$}{
+		\Return \textbf{true} \tcp*{Synthetic injection detected}
+	}
+	\Return \textbf{false}\;
+	\caption{Heuristic Detection Engine}
+	\label{algo:heuristic_eval}
+\end{algorithm}
+
+\input{assets/diagrams/3_algo3-flowchart.tex}
+
+\paragraph{Dry Run Trace Table:}
+Table~\ref{tab:trace_algo3} traces Algorithm 3 comparing natural human typing against a high-speed BadUSB injection.
+
+	{\small
+		\renewcommand{\arraystretch}{1.25}
+		\setlength{\tabcolsep}{3.5pt}
+		\begin{xltabular}{\textwidth}{@{} P{2.5cm} c c c c L P{2.3cm} @{}}
+			\caption{Dry Run Trace Table for Algorithm 3} \label{tab:trace_algo3} \\
+			\toprule
+			\textbf{Scenario} &
+			\makecell{\textbf{Sample}\\\textbf{$K$}} &
+			\makecell{\textbf{Sum IKI}\\\textbf{(ms)}} &
+			\makecell{\textbf{Mean $\bar{x}$}\\\textbf{(ms)}} &
+			\makecell{\textbf{Var $s^2$}\\\textbf{(ms$^2$)}} &
+			\textbf{Condition Met?} &
+			\makecell{\textbf{Heuristic}\\\textbf{Output}} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Scenario} &
+			\makecell{\textbf{Sample}\\\textbf{$K$}} &
+			\makecell{\textbf{Sum IKI}\\\textbf{(ms)}} &
+			\makecell{\textbf{Mean $\bar{x}$}\\\textbf{(ms)}} &
+			\makecell{\textbf{Var $s^2$}\\\textbf{(ms$^2$)}} &
+			\textbf{Condition Met?} &
+			\makecell{\textbf{Heuristic}\\\textbf{Output}} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{7}
+
+			\textbf{Fast Human Typist} & 14 & 630.0 & 45.0 & 38.45 &
+			No ($s^2 \gg \theta_{var}$) &
+			\textbf{PASS} \\
+			\addlinespace[0.4em]
+
+			\textbf{BadUSB Attack} & 14 & 14.0 & 1.0 & 0.00 &
+			\textbf{Yes} ($s^2 < 2.0 \land \bar{x} < 15$) &
+			\textbf{FLAGGED} \\
+		\end{xltabular}
+	}
+
+\subsubsection{Algorithm 4: Whitelist Configuration Parser}
+
+\paragraph{Algorithmic Rationale \& Complexity:}
+Executes on startup to pre-cache approved hardware into memory. Operates in $O(N)$ time where $N$ is the number of trusted devices stored on disk, which means there is no subsequent disk I/O needed during input processing.
+
+\begin{algorithm}[H]
+	\DontPrintSemicolon
+	\SetAlgoVlined
+	\KwIn{File path string $\mathit{filePath}$}
+	\KwOut{Pointer to head of \texttt{DeviceNode} linked list}
+	\BlankLine
+	$\mathit{file} \leftarrow \text{fopen}(\mathit{filePath}, \text{"rb"})$\;
+	\If{$\mathit{file} = \text{NULL}$}{
+		\Return \text{NULL} \tcp*{No persistent file; initialise from default}
+	}
+	$\mathit{buffer} \leftarrow \text{ReadFileToMemory}(\mathit{file})$\;
+	$\text{fclose}(\mathit{file})$\;
+	$\mathit{rootJSON} \leftarrow \text{cJSON\_Parse}(\mathit{buffer})$\;
+	\If{$\mathit{rootJSON} = \text{NULL}$}{
+		$\text{free}(\mathit{buffer})$\;
+		\Return \text{NULL} \tcp*{Syntax error fallback}
+	}
+	$\mathit{listHead} \leftarrow \text{NULL}$\;
+	$\mathit{array} \leftarrow \text{cJSON\_GetObjectItem}(\mathit{rootJSON}, \text{"whitelist"})$\;
+	\For{each $\mathit{item}$ in $\mathit{array}$}{
+		$\mathit{vid} \leftarrow \text{cJSON\_GetString}(\mathit{item}, \text{"vid"})$\;
+		$\mathit{pid} \leftarrow \text{cJSON\_GetString}(\mathit{item}, \text{"pid"})$\;
+		$\mathit{path} \leftarrow \text{cJSON\_GetString}(\mathit{item}, \text{"device\_path"})$\;
+		\If{$\text{ValidateHexStr}(\mathit{vid}) \land \text{ValidateHexStr}(\mathit{pid}) \land \text{strlen}(\mathit{path}) < 260$}{
+			$\mathit{newNode} \leftarrow \text{AllocateDeviceNode}(\mathit{vid}, \mathit{pid}, \mathit{path})$\;
+			$\mathit{newNode}.\mathit{status} \leftarrow \text{STATE\_TRUSTED}$\;
+			$\mathit{newNode}.\mathit{next} \leftarrow \mathit{listHead}$\;
+			$\mathit{listHead} \leftarrow \mathit{newNode}$\;
+		}
+	}
+	$\text{cJSON\_Delete}(\mathit{rootJSON})$\;
+	$\text{free}(\mathit{buffer})$\;
+	\Return $\mathit{listHead}$\;
+	\caption{Whitelist Configuration Parser}
+	\label{algo:load_whitelist}
+\end{algorithm}
+
+\input{assets/diagrams/3_algo4-flowchart.tex}
+
+\paragraph{Dry Run Trace Table:}
+Table~\ref{tab:trace_algo4} simulates three different configuration states that may be encountered during startup.
+
+	{\small
+		\renewcommand{\arraystretch}{1.2}
+		\begin{xltabular}{\textwidth}{@{} c P{3.0cm} P{2.6cm} P{2.6cm} L @{}}
+			\caption{Dry Run Trace Table for Algorithm 4} \label{tab:trace_algo4} \\
+			\toprule
+			\textbf{Test} & \textbf{Disk Condition} & \textbf{JSON Validation} & \textbf{Allocated Nodes} & \textbf{Resulting State} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Test} & \textbf{Disk Condition} & \textbf{JSON Validation} & \textbf{Allocated Nodes} & \textbf{Resulting State} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{5}
+
+			1 & File Missing & Skipped & 0 & Returns \texttt{NULL}; initialises default configuration \\
+			2 & Corrupted Syntax & Parse Fails & 0 & Discards buffer; logs warning; uses default configuration \\
+			3 & 2 Valid Entries & Parse Succeeds & 2 & Populates RAM data; devices are pre-cached \\
+		\end{xltabular}
+	}
+
+\subsubsection{Complete Algorithmic Solution Integration}
+
+The four algorithms work together to form an architecture illustrated in Figure~\ref{fig:master_solution_flowchart}.
+
+\input{assets/diagrams/3_master-solution-flowchart.tex}
+
+The happenings occur in four phases which are detailed as follows:
+\begin{enumerate}
+	\item \textbf{Initialisation Phase:} On startup, Algorithm~4 reads \texttt{whitelist.json}, parses valid entries, and populates the in-memory stores.
+	\item \textbf{Interception Phase:} When a physical input occurs, Algorithm~1 intercepts the event. It checks the pre-cached list in $O(1)$ time. If the device is already marked \texttt{TRUSTED}, the key passes instantly with no added latency. If marked \texttt{BLOCKED}, it is dropped immediately.
+	\item \textbf{Buffering Phase:} If the peripheral is \texttt{UNVERIFIED}, Algorithm~1 adds the timestamp into a \texttt{KeyEvent} and pushes it onto the thread-safe queue. The background consumer thread pops the record and passes it to Algorithm~2, which maintains the sliding circular window of size $M=15$ in $O(1)$ time.
+	\item \textbf{Detection Phase:} As new deltas arrive, Algorithm~3 evaluates the sample variance ($s^2$) and mean interval ($\bar{x}$). If both metrics satisfy the threat boundaries ($s^2 < \theta_{\text{variance}} \land \bar{x} < \theta_{\text{interval}}$), Algorithm~3 marks the device status as \texttt{BLOCKED} in the shared in-memory table and triggers a message to the UI thread.
+\end{enumerate}
+
+This ensures from the exact moment the device status updates to \texttt{BLOCKED}, subsequent key events originating from that hardware are intercepted by Algorithm~1's $O(1)$ check and dropped before target applications receive them. This guarantees that a BadUSB attack is stopped before a command can finish executing.

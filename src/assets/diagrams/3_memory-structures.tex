@@ -1,0 +1,61 @@
+\begin{figure}[H]
+	\centering
+	\resizebox{0.92\textwidth}{!}{%
+		\begin{tikzpicture}[
+			font=\sffamily\small,
+			node distance=1.4cm and 2.0cm,
+			struct/.style={rectangle, draw=gray!70, rounded corners=2pt, fill=white, line width=0.6pt, text width=5.2cm, inner sep=5pt},
+			header/.style={font=\bfseries\ttfamily\footnotesize, fill=gray!12, draw=gray!50, rounded corners=2pt, inner sep=3pt, align=center},
+			field/.style={font=\scriptsize\ttfamily, align=left},
+			arrow/.style={-{Stealth[length=2mm]}, draw=gray!80, line width=0.7pt},
+			rel/.style={font=\tiny\sffamily, text=gray!80!black}
+			]
+
+			\node[struct] (node1) {
+				\textbf{\texttt{struct DeviceNode}}\\[2pt]
+				\hrule\vspace{3pt}
+				\texttt{HANDLE hDevice;}\\[1pt]
+				\texttt{char vid[5];}\\[1pt]
+				\texttt{char pid[5];}\\[1pt]
+				\texttt{wchar\_t dev\_path[260];}\\[1pt]
+				\texttt{DeviceStatus status;}\\[1pt]
+				\texttt{TimingBuffer buffer;}\\[1pt]
+				\texttt{struct DeviceNode *next;}
+			};
+
+			\node[struct, right=1.6cm of node1, yshift=0.3cm] (tbuf) {
+				\textbf{\texttt{struct TimingBuffer}}\\[2pt]
+				\hrule\vspace{3pt}
+				\texttt{uint64\_t timestamps[15];}\\[1pt]
+				\texttt{float deltas[14];}\\[1pt]
+				\texttt{size\_t head;}\\[1pt]
+				\texttt{size\_t count;}
+			};
+
+			\node[struct, below=1.2cm of node1] (node2) {
+				\textbf{\texttt{struct DeviceNode (Next)}}\\[2pt]
+				\hrule\vspace{3pt}
+				\texttt{HANDLE hDevice;}\\[1pt]
+				\texttt{char vid[5];  char pid[5];}\\[1pt]
+				\texttt{DeviceStatus status;}\\[1pt]
+				\texttt{struct DeviceNode *next;}
+			};
+
+			\node[struct, right=1.6cm of node2, yshift=-0.2cm] (queue) {
+				\textbf{\texttt{struct ThreadQueue}}\\[2pt]
+				\hrule\vspace{3pt}
+				\texttt{KeyEvent events[256];}\\[1pt]
+				\texttt{size\_t head, tail;}\\[1pt]
+				\texttt{CRITICAL\_SECTION lock;}\\[1pt]
+				\texttt{HANDLE has\_items;}
+			};
+
+			\draw[arrow] (node1.east) -- node[above, rel] {Embeds 1:1} (tbuf.west);
+			\draw[arrow] (node1.south) -- node[right, rel] {\texttt{*next} pointer (1:1)} (node2.north);
+			\draw[arrow, dashed] (queue.north) -- node[right, rel] {Feeds worker} (tbuf.south);
+
+		\end{tikzpicture}%
+	}
+	\caption{Entity-relationship diagram of in-memory C structures}
+	\label{fig:memory_structures}
+\end{figure}

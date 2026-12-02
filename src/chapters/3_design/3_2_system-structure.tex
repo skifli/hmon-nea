@@ -1,0 +1,132 @@
+\subsection{Structure of the Solution}
+\speclabel{AO3.2.2a}
+
+To explain and justify how the decomposed subsystems operate together, the structure of \projectNameFormatted\ is defined across three areas: the \textbf{peripheral trust state machine}, \textbf{concurrency and synchronisation}, and the \textbf{user interface}.
+
+\subsubsection{Peripheral Trust State Machine}
+
+Every input device detected by the operating system is given a lifecycle state managed by the State Subsystem. Figure~\ref{fig:device_state_machine} models this lifecycle as a finite state machine (FSM).
+
+\input{assets/diagrams/3_device-state-machine.tex}
+
+The system contains four separate states:
+\begin{enumerate}
+	\item \textbf{\texttt{STATE\_UNVERIFIED}:} The default state for newly connected or unrecognised hardware. In this state, input events are not yet permanently trusted; keystrokes are permitted on a probationary basis while being concurrently analysed by the heuristic engine.
+	\item \textbf{\texttt{STATE\_TRUSTED}:} Represents permanently approved hardware (e.g. \stakeholdersPU's primary keyboard). These devices are saved in \texttt{whitelist.json}. When a keystroke is received from a trusted device, it completely bypasses the heuristic module.
+	\item \textbf{\texttt{STATE\_SESSION\_TRUST}:} Represents temporary hardware explicitly approved by the user (such as \stakeholdersTU's presentation clickers). This state is held only in volatile RAM. Keystrokes bypass heuristics for the remainder of the session, but no records are written to disk. When unplugged, the node is deallocated.
+	\item \textbf{\texttt{STATE\_BLOCKED}:} Represents confirmed threats or devices explicitly blacklisted by the user. Keystrokes originating from these devices are dropped.
+\end{enumerate}
+
+\paragraph{State Transition Rules:}
+Table~\ref{tab:state_transitions} defines the rules for state transitions, including what inputs trigger them, and the actions executed by \projectNameFormatted.
+
+{\small
+\begin{xltabular}{\textwidth}{@{} p{2.5cm} p{3.5cm} p{2.6cm} L @{}}
+	\caption{Peripheral Trust State Transition Rules} \label{tab:state_transitions} \\
+	\toprule
+	\textbf{Current State} & \textbf{Trigger Event} & \textbf{Next State} & \textbf{Action} \\
+	\midrule
+	\endfirsthead
+
+	\toprule
+	\textbf{Current State} & \textbf{Trigger Event} & \textbf{Next State} & \textbf{Action} \\
+	\midrule
+	\endhead
+
+	\tablecontinuation{4}
+
+	\texttt{[None]} &
+	Hardware insertion. &
+	\texttt{UNVERIFIED} &
+	Allocates \texttt{DeviceNode}; initialises the rolling buffer; parses device path and VID/PID. \\
+	\addlinespace[0.6em]
+
+	\texttt{UNVERIFIED} &
+	Device path matches entry in \texttt{whitelist.json}. &
+	\texttt{TRUSTED} &
+	Updates the in-memory status; all subsequent keystrokes bypass the heuristic engine. \\
+	\addlinespace[0.6em]
+
+	\texttt{UNVERIFIED} &
+	Heuristic engine calculates $s^2 < \theta_{\text{variance}} \land \bar{x} < \theta_{\text{interval}}$. &
+	\texttt{BLOCKED} &
+	Sets status to blocked; drops subsequent keystrokes; triggers a high-priority alert. \\
+	\addlinespace[0.6em]
+
+	\texttt{UNVERIFIED} &
+	User clicks \textit{[Trust Always]} on alert modal. &
+	\texttt{TRUSTED} &
+	Sets status to trusted; serialises device details to \texttt{whitelist.json} on disk; allows all inputs. \\
+	\addlinespace[0.6em]
+
+	\texttt{UNVERIFIED} &
+	User clicks \textit{[Allow Once]} on alert modal. &
+	\texttt{SESSION\_TRUST} &
+	Sets status to session trust in RAM; bypasses heuristics but does not save to disk. \\
+	\addlinespace[0.6em]
+
+	\texttt{UNVERIFIED} &
+	User clicks \textit{[Block Device]} on alert modal. &
+	\texttt{BLOCKED} &
+	Permanently blacklists device; serialises device details to \texttt{blacklist.json} on disk; blocks all inputs. \\
+	\addlinespace[0.6em]
+
+	\texttt{TRUSTED} &
+	User selects \textit{[Revoke]} in the GUI. &
+	\texttt{UNVERIFIED} &
+	Removes device from \texttt{whitelist.json}; resets the status to unverified for re-evaluation. \\
+	\addlinespace[0.6em]
+
+	\texttt{BLOCKED} &
+	User selects \textit{[Unblock]} in the GUI. &
+	\texttt{UNVERIFIED} &
+	Removes device from blacklist; resets the status to unverified for re-evaluation. \\
+	\addlinespace[0.6em]
+
+	\texttt{SESSION\_TRUST} &
+	Device unplugged / application terminates. &
+	\texttt{[Terminated]} &
+	Frees allocated memory buffers for the device, leaving the persistent storage unchanged. \\
+\end{xltabular}
+}
+
+\subsubsection{Concurrency \& Synchronisation}
+
+To make sure the hook executes as efficiently as possible while performing continuous calculations, \projectNameFormatted\ uses a three-thread design:
+
+\begin{enumerate}
+	\item \textbf{Thread 1 (Hook):} Runs the OS message loop and the hook callback. When a key event occurs:
+	      \begin{itemize}[leftmargin=*, nosep]
+		      \item It executes an $O(1)$ check against the in-memory device list.
+		      \item If the device is \texttt{TRUSTED}, it immediately calls \texttt{CallNextHookEx} and returns.
+		      \item If \texttt{BLOCKED}, it returns \texttt{1} immediately to block the key event.
+		      \item If \texttt{UNVERIFIED}, it wraps the event and timestamp into a record, pushes it into the thread-safe circular ring buffer, and allows the key to pass.
+	      \end{itemize}
+	\item \textbf{Thread 2 (Heuristic):} Runs an analysis loop:
+	      \begin{itemize}[leftmargin=*, nosep]
+		      \item Pops the latest record from the circular ring buffer.
+		      \item Extracts the raw timing of each key event.
+		      \item Calls \texttt{CalcDelta} to compute the Inter-Keystroke Interval ($\text{IKI}_k$).
+		      \item If the buffer contains $\ge M$ intervals, it calculates the sample mean $\bar{x}$ and sample variance $s^2$.
+		      \item If an anomaly is statistically confirmed, it updates the device status to \texttt{BLOCKED} and sends a message to Thread~3.
+	      \end{itemize}
+	\item \textbf{Thread 3 (UI):} Manages the GUI-related structures. It sleeps until signalled to wake up by Thread~2 (or user interaction), so that user interaction never stalls Thread~1 or Thread~2.
+\end{enumerate}
+
+\paragraph{Synchronisation Justification:}
+Sharing data between Thread~1 and Thread~2 requires protecting the ring buffer from race conditions. On Windows, two primary mechanisms exist to achieve this: kernel-mode \texttt{Mutex} handles and user-mode \texttt{CRITICAL\_SECTION} objects.
+
+\begin{itemize}[leftmargin=*, nosep]
+	\item \textbf{Kernel Mutexes (\texttt{CreateMutexW}):} Involve transitioning execution from user mode to kernel mode (Ring~0) on every operation. This introduces measurable latency per operation, which risks accumulating during rapid input bursts and negatively impacting input latency.
+	\item \textbf{Critical Sections (\texttt{CRITICAL\_SECTION}) [Selected]:} Perform operations only in user space using atomic CPU instructions. If no contention exists, acquisition completes in just a few nanoseconds. Furthermore, spin counts can be configured, allowing Thread~1 to spin briefly which can on multi-core processors help facilitate faster performance, reducing the perceptible lag for \stakeholdersPU.
+\end{itemize}
+
+\subsubsection{User Interface}
+
+The user interface is designed around unobtrusive background operation, to match the needs identified in Table~\ref{tab:stakeholder_matrix}:
+
+\begin{itemize}[leftmargin=*, nosep]
+	\item \textbf{System Tray:} \projectNameFormatted\ runs headless by default, with an icon in the Windows tray. Right-clicking the tray icon opens a context menu with options: \textit{[Device Manager]}, \textit{[View Security Logs]}, \textit{[Toggle Silent Mode]}, and \textit{[Exit]}.
+	\item \textbf{Device Manager:} A window allowing users to check connected hardware, view live $\bar{x}$ and $s^2$ metrics, manually revoke or grant trust, and change settings.
+	\item \textbf{Threat Alert:} When a BadUSB attack is detected, Thread~3 triggers an alert presenting the relevant device's metadata (VID, PID, speed) alongside three action buttons: \textit{[Trust Always]}, \textit{[Allow Once]}, and \textit{[Block Device]}.
+\end{itemize}

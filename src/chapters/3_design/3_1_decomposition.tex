@@ -1,0 +1,130 @@
+\subsection{Problem Decomposition \& Modules}
+\speclabel{AO3.2.1a}
+
+When creating complex software, before writing any code the solution needs to be systematically decomposed into smaller units. Using top-down decomposition can simplify development by allowing a clear separation of concerns. In particular for \projectNameFormatted, isolating the hook (which is time-critical) from the other modules makes sure that each module can be implemented and unit-tested in isolation.
+
+\subsubsection{Decomposition Rationale}
+
+The architecture of \projectNameFormatted\ was decomposed into four subsystems, as illustrated in Figure~\ref{fig:system_decomposition}:
+
+\begin{enumerate}
+	\item \textbf{Input Subsystem (1.0):} Manages the low-level hooks and interaction with the Win32 API. Isolating this subsystem ensures that messages from the OS are processed separately from mathematical calculations, preventing input lag and avoiding \texttt{LowLevelHooksTimeout} failures (which would cause Windows to silently unhook the callback).
+	\item \textbf{Heuristic Subsystem (2.0):} Contains all statistical variance calculations and inter-keystroke timing logic. Decoupling this guarantees that the mathematical algorithms can be unit-tested easily using pre-made datasets without having to use physical hardware.
+	\item \textbf{State Subsystem (3.0):} Manages both the volatile RAM-based state and JSON serialisation on disk. This prevents disk I/O bottlenecks from interrupting the processing of inputs.
+	\item \textbf{Interface Subsystem (4.0):} Renders the system tray, GUI, and alert dialogs, without stealing focus from active windows or blocking the hook.
+\end{enumerate}
+
+\input{assets/diagrams/3_system-decomposition.tex}
+
+\subsubsection{Subroutines \& Modules}
+
+Table~\ref{tab:module_dictionary} details the Input, Processing, and Output specifications for each of the decomposed modules, alongside justifying its role within the combined solution.
+
+	{\small
+		\renewcommand{\arraystretch}{1.25}
+		\begin{xltabular}{\textwidth}{@{} P{2.5cm} P{2.6cm} L L @{}}
+			\caption{Subroutines and Modules Dictionary} \label{tab:module_dictionary} \\
+			\toprule
+			\textbf{Module ID \& Name} & \textbf{Inputs} & \textbf{Processing} & \textbf{Outputs \& Justification} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Module ID \& Name} & \textbf{Inputs} & \textbf{Processing} & \textbf{Outputs \& Justification} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{4}
+
+
+			\multicolumn{4}{@{}l}{\textbf{1.0 Input Subsystem}} \\
+			\midrule
+
+			\textbf{1.1}\par \texttt{RegisterHooks} &
+			Application instance handle (\texttt{HINSTANCE}). &
+			Binds the low-level hook through \texttt{SetWindowsHookExW} using \texttt{WH\_KEYBOARD\_LL}. &
+			\textbf{Output:} Hook handle and status as a boolean.\par
+			\textbf{Justification:} Binds our daemon into the Windows input pipeline so we can intercept all incoming keystrokes before the target applications receive them. \\
+
+			\textbf{1.2}\par \texttt{ParseRawInput} &
+			Raw input handle from \texttt{WM\_INPUT}. &
+			Reads raw input data and extracts the unique hardware path to parse VID/PID data. &
+			\textbf{Output:} Device handle (\texttt{HANDLE hDevice}) and VID/PID strings.\par
+			\textbf{Justification:} Resolves which USB port the input device is connected to, allowing us to de-multiplex so an attack cannot spoof an existing keyboard. \\
+
+			\textbf{1.3}\par \texttt{HookCallback} &
+			Hook parameters (e.g., \texttt{nCode}, \texttt{wParam}). &
+			Extracts the inputted keys; executes an $O(1)$ check against the whitelist to decide whether to drop, pass through, or forward the key to the heuristic engine. &
+			\textbf{Output:} \texttt{LRESULT} (e.g., returns \texttt{1} to drop key).\par
+			\textbf{Justification:} Must return in $<0.5\,\text{ms}$ so Windows never unhooks it due to timeout. \\
+			\addlinespace[0.8em]
+
+
+			\multicolumn{4}{@{}l}{\textbf{2.0 Heuristic Subsystem}} \\
+			\midrule
+
+			\textbf{2.1}\par \texttt{QueueManager} &
+			\texttt{KeyEvent} record, a pointer to ring buffer. &
+			Locks the queue mutex; pushes the event into the circular buffer; increments the head pointer; releases lock. &
+			\textbf{Output:} Boolean representing insertion status.\par
+			\textbf{Justification:} Provides an atomic thread-safe channel to share data, stopping heavy calculations from causing input lag. \\
+
+			\textbf{2.2}\par \texttt{CalcDelta} &
+			Current timestamp $t_k$, previous timestamp $t_{k-1}$. &
+			Calculates interval $\text{IKI}_k = t_k - t_{k-1}$; ignores typematic auto-repeat; adds valid deltas into the device's buffer. &
+			\textbf{Output:} Keystroke delta ($\text{IKI}$) in milliseconds.\par
+			\textbf{Justification:} Calculates inter-keystroke intervals from raw timestamps while filtering out held-down keys that could otherwise skew results. \\
+
+			\textbf{2.3}\par \texttt{ComputeVariance} &
+			Array of $M$ intervals, size $M$. &
+			Calculates mean interval $\bar{x}$; sample variance $s^2$; checks whether $\bar{x} < \theta_{\text{interval}}$ and $s^2 < \theta_{\text{variance}}$ to detect machine-like typing. &
+			\textbf{Output:} Calculated $s^2$, $\bar{x}$, and a boolean threat flag.\par
+			\textbf{Justification:} The mathematical heuristic that distinguishes between human and synthetic inputs. \\
+			\addlinespace[0.8em]
+
+
+			\multicolumn{4}{@{}l}{\textbf{3.0 State Subsystem}} \\
+			\midrule
+
+			\textbf{3.1}\par \texttt{LoadWhitelist} &
+			Config file path. &
+			Opens file on startup; parses JSON; initialises an in-memory copy of the verified \texttt{DeviceNode} entries. &
+			\textbf{Output:} Pointer to head of \texttt{DeviceNode} list.\par
+			\textbf{Justification:} Caches trusted hardware in RAM, letting the hook run efficiently without waiting on slow disk I/O. \\
+
+			\textbf{3.2}\par \texttt{SaveConfig} &
+			Head pointer to the \texttt{DeviceNode} list. &
+			Serialises trusted devices to a string; writes atomically to \texttt{whitelist.json} on disk; flushes the file stream. &
+			\textbf{Output:} Boolean representing file write status.\par
+			\textbf{Justification:} Ensures user choices are saved across restarts so trusted hardware works seamlessly on boot without prompts. \\
+
+			\textbf{3.3}\par \texttt{QueryTrust} &
+			Hardware handle (\texttt{HANDLE hDevice}), device path. &
+			Traverses the in-memory device list; checks whitelist entries and flags for session-only trust. &
+			\textbf{Output:} Status enum (\texttt{TRUSTED}, \texttt{BLOCKED}, \texttt{UNVERIFIED}).\par
+			\textbf{Justification:} Provides an instant lookup so the hook can immediately decide whether to pass, drop, or analyse keystrokes. \\
+			\addlinespace[0.8em]
+
+
+			\multicolumn{4}{@{}l}{\textbf{4.0 Interface Subsystem}} \\
+			\midrule
+
+			\textbf{4.1}\par \texttt{TrayManager} &
+			Window handle. &
+			Registers shell icon; displays tray context menu on right click. &
+			\textbf{Output:} System tray icon.\par
+			\textbf{Justification:} Keeps the daemon running in the background without requiring the window to always be open. \\
+
+			\textbf{4.2}\par \texttt{AlertModal} &
+			Device metadata (name, VID, PID, $\bar{x}$, $s^2$). &
+			Displays warning dialog; handles user actions (e.g., \textit{Trust Always}, \textit{Allow Once}, \textit{Block}). &
+			\textbf{Output:} User action enum.\par
+			\textbf{Justification:} Warns the user of attacks without taking window focus during full-screen games or blocking the hook while waiting for user input. \\
+
+			\textbf{4.3}\par \texttt{ManagerDialog} &
+			Pointer to the active device's linked list. &
+			Opens management window; lists connected and remembered devices; processes user actions to revoke permissions / delete devices. &
+			\textbf{Output:} Updated device list state.\par
+			\textbf{Justification:} Gives the user an easy-to-use interface to inspect their devices and revoke trust without needing to manually edit JSON files or the CLI. \\
+		\end{xltabular}
+	}

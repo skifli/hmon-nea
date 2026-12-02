@@ -1,0 +1,195 @@
+\subsection{Data Structures, Memory Architecture \& Validation}
+\speclabel{AO3.2.2d}
+
+Because \projectNameFormatted\ will be implemented in C rather than a garbage-collected language, the runtime structures and memory layout must be explicitly designed. Preventing heap fragmentation and reducing memory safety vulnerabilities requires, among various methods, rigorous data validation.
+
+\subsubsection{C Struct Architecture}
+
+Figure~\ref{fig:memory_structures} shows the relationships between the in-memory data structures. To ensure minimal overhead, the daemon will use four specialised structs:
+
+\input{assets/diagrams/3_memory-structures.tex}
+
+\paragraph{1. Intercepted Keystroke (\texttt{struct KeyEvent}):}
+Represents an individual keyboard event captured by Thread~1 and passed through the ring buffer to Thread~2:
+\begin{tcolorbox}[minimalcallout=gray!60]
+	\begin{verbatim}
+typedef struct {
+    HANDLE   hDevice;        // Hardware handle from Raw Input (8 bytes)
+    DWORD    vkCode;         // Win32 Virtual Key code (4 bytes)
+    DWORD    scanCode;       // Raw hardware scancode (4 bytes)
+    uint64_t timestamp_us;   // Microsecond timestamp via QPC (8 bytes)
+    BOOL     is_down;        // TRUE for WM_KEYDOWN, FALSE for KEYUP (4 bytes)
+} KeyEvent;                  // Total: 28 bytes (padded to 32 bytes)
+\end{verbatim}
+\end{tcolorbox}
+
+\paragraph{2. Circular Buffer (\texttt{struct TimingBuffer}):}
+Maintains the sliding window of the last $M=15$ keystrokes for a specific input device:
+\begin{tcolorbox}[minimalcallout=gray!60]
+	\begin{verbatim}
+#define BUFFER_CAPACITY 15
+
+typedef struct {
+    uint64_t timestamps[BUFFER_CAPACITY]; // Rolling timestamps
+    float    deltas[BUFFER_CAPACITY - 1]; // Calculated IKI intervals (ms)
+    size_t   head;                        // Circular write index (0 to 14)
+    size_t   count;                       // Current usage (0 to 15)
+} TimingBuffer;
+\end{verbatim}
+\end{tcolorbox}
+
+\paragraph{3. Device Lifecycle (\texttt{struct DeviceNode}):}
+Contains the complete record for every connected input device:
+\begin{tcolorbox}[minimalcallout=gray!60]
+	\begin{verbatim}
+typedef enum {
+    STATE_UNVERIFIED = 0,
+    STATE_TRUSTED    = 1,
+    STATE_SESSION    = 2,
+    STATE_BLOCKED    = 3
+} DeviceStatus;
+
+typedef struct DeviceNode {
+    HANDLE            hDevice;          // OS device handle
+    char              vid[5];           // 4-char hex VID + null terminator
+    char              pid[5];           // 4-char hex PID + null terminator
+    wchar_t           device_path[260]; // Unique Windows PnP interface path
+    DeviceStatus      status;           // Current state of trust
+    TimingBuffer      buffer;           // Rolling timing window
+    struct DeviceNode *next;            // Linked list pointer
+} DeviceNode;
+\end{verbatim}
+\end{tcolorbox}
+
+\begin{note}
+	\textbf{Cache design choice:} Rather than allocating \texttt{TimingBuffer} dynamically on the heap using a secondary pointer, it is directly contained within \texttt{struct DeviceNode}. This ensures the memory layout is contiguous, maximising cache usage when the heuristic engine iterates over active devices.
+\end{note}
+
+\paragraph{4. Inter-Thread Queue (\texttt{struct ThreadQueue}):}
+A thread-safe circular FIFO buffer to link Thread~1 (Producer) and Thread~2 (Consumer):
+\begin{tcolorbox}[minimalcallout=gray!60]
+	\begin{verbatim}
+#define QUEUE_CAPACITY 256
+
+typedef struct {
+    KeyEvent         events[QUEUE_CAPACITY];
+    size_t           head;          // Producer write pointer
+    size_t           tail;          // Consumer read pointer
+    CRITICAL_SECTION lock;          // Spin-lock synchronisation
+    HANDLE           has_items;     // Auto-reset event
+} ThreadQueue;
+\end{verbatim}
+\end{tcolorbox}
+
+\subsubsection{Persistent Storage Schema}
+
+To make sure configurations persist across reboots, hardware data is serialised to disk as JSON using UNIX timestamps:
+
+\begin{tcolorbox}[minimalcallout=gray!60]
+	\begin{verbatim}
+{
+  "version": 1,
+  "whitelist": [
+    {
+      "vid": "046D",
+      "pid": "C31C",
+      "name": "Logitech K120 Keyboard",
+      "device_path": "\\\\?\\HID#VID_046D&PID_C31C#6&1EA16D13&0&0000#{884b96c3-...}",
+      "status": "TRUSTED",
+      "date_added": 1
+    }
+  ]
+}
+\end{verbatim}
+\end{tcolorbox}
+
+\subsubsection{Data Dictionary \& Boundary Validation}
+
+Table~\ref{tab:data_dictionary} details the memory size, scope, purpose, and validation rules for all the key variables and data fields.
+
+	{\small
+		\renewcommand{\arraystretch}{1.25}
+		\begin{xltabular}{\textwidth}{@{} P{2.3cm} P{2.3cm} P{2.1cm} L L @{}}
+			\caption{Data Dictionary and Validation Rules} \label{tab:data_dictionary} \\
+			\toprule
+			\textbf{Identifier} & \textbf{Data Type} & \textbf{Scope} & \textbf{Memory \& Purpose} & \textbf{Validation Rules} \\
+			\midrule
+			\endfirsthead
+
+			\toprule
+			\textbf{Identifier} & \textbf{Data Type} & \textbf{Scope} & \textbf{Memory \& Purpose} & \textbf{Validation Rules} \\
+			\midrule
+			\endhead
+
+			\tablecontinuation{5}
+
+			\texttt{hDevice} &
+			\texttt{HANDLE} &
+			\texttt{KeyEvent}\par\texttt{DeviceNode} &
+			8 Bytes (64-bit). OS device handle. &
+			Must not equal \texttt{NULL} or \texttt{INVALID\_HANDLE\_VALUE}. Checked before node traversal. \\
+			\addlinespace[0.6em]
+
+			\texttt{vkCode} &
+			\texttt{DWORD} &
+			\texttt{KeyEvent} &
+			4 Bytes. Win32 virtual keycode. &
+			Must be validated against the known Win32 virtual key constants. \\
+			\addlinespace[0.6em]
+
+			\texttt{timestamp\_us} &
+			\texttt{uint64\_t} &
+			\texttt{KeyEvent} &
+			8 Bytes. Microsecond timestamp. &
+			Check: $t_k > t_{k-1}$. Negative deltas caused by clock drift are rejected to prevent invalid calculations. \\
+			\addlinespace[0.6em]
+
+			\texttt{vid} / \texttt{pid} &
+			\texttt{char[5]} &
+			\texttt{DeviceNode} &
+			5 Bytes each. Hexadecimal hardware IDs. &
+			Must match format \texttt{[0-9A-Fa-f]\{4\}}. Index~4 is assigned \texttt{'\textbackslash0'} to prevent out-of-bounds reads into unallocated memory. \\
+			\addlinespace[0.6em]
+
+			\texttt{device\_path} &
+			\texttt{wchar\_t[260]} &
+			\texttt{DeviceNode} &
+			520 Bytes. OS hardware path. &
+			Bounded by \texttt{MAX\_PATH} (260 characters). Safely copied to prevent buffer overflows. \\
+			\addlinespace[0.6em]
+
+			\texttt{head} / \texttt{tail} &
+			\texttt{size\_t} &
+			\texttt{TimingBuffer}\par\texttt{ThreadQueue} &
+			8 Bytes. Buffer index pointers. &
+			Modulo constraint: $0 \le \text{index} < \text{CAPACITY}$. \\
+			\addlinespace[0.6em]
+
+			\texttt{count} &
+			\texttt{size\_t} &
+			\texttt{TimingBuffer} &
+			8 Bytes. Saturation count of the buffer. &
+			Boundary constraint: $0 \le \text{count} \le 15$. Variance algorithm is skipped until $\text{count} \ge 10$ to ensure statistical validity. \\
+			\addlinespace[0.6em]
+
+			\texttt{deltas} &
+			\texttt{float[14]} &
+			\texttt{TimingBuffer} &
+			56 Bytes. Array of calculated interval durations. &
+			Non-negative constraint: $\text{IKI} \ge 0.0\,\text{ms}$. Typematic auto-repeat ($0\,\text{ms}$) is removed to prevent artificially deflating variance. \\
+			\addlinespace[0.6em]
+
+			\texttt{theta\_var} &
+			\texttt{float} &
+			Global Config &
+			4 Bytes. Variance threshold ($\theta_{\text{variance}}$). &
+			Boundary constraint: $0.1\,\text{ms}^2 \le \theta_{\text{var}} \le 10.0\,\text{ms}^2$. Validated during configuration parsing. \\
+			\addlinespace[0.6em]
+
+			\texttt{theta\_int} &
+			\texttt{float} &
+			Global Config &
+			4 Bytes. Mean interval threshold ($\theta_{\text{interval}}$). &
+			Boundary constraint: $1.0\,\text{ms} \le \theta_{\text{int}} \le 50.0\,\text{ms}$. Validated during parsing to prevent division-by-zero errors. \\
+		\end{xltabular}
+	}

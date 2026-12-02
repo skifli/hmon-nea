@@ -70,20 +70,20 @@ The interview focused on three main objectives:
 \subsubsection{Primary User Interview Transcript}
 
 \begin{description}[style=multiline, leftmargin=3.2cm, font=\normalfont\ttfamily\bfseries]
-	\item[\stakeholdersME\ (Me):] What hardware and operating system do you use, and how often do you add or change your peripherals?
-	\item[\stakeholdersPU:] I use a custom-built Windows 11 desktop with a mechanical keyboard and a high-polling mouse. Since it's a fixed desktop in my bedroom, I don't usually swap my main peripherals---they stay plugged into the I/O ports permanently. Occasionally I might plug in a drawing tablet or an external gamepad, but my main peripherals do not change often.
+	\item[\stakeholdersME\ (Me):] What does your current setup look like, and how often are you swapping or plugging in new USB peripherals?
+	\item[\stakeholdersPU:] I use a Windows 11 desktop with a mechanical keyboard and a gaming mouse. Since it's a desktop in my bedroom and not a laptop, I don't usually swap my main devices---they stay plugged in permanently. The only other things I might sometimes plug in are a drawing tablet or an external controller, but my main devices do not change often.
 
-	\item[\stakeholdersME:] In competitive gaming, what level of input delay would you consider unacceptable?
-	\item[\stakeholdersPU:] Any perceptible input lag would be unacceptable. When playing games at 144\,Hz or 240\,Hz, a frame lasts between $4.1\,\text{ms}$ and $6.9\,\text{ms}$. If background software delayed key presses by even a single frame, then everything would feel sluggish. It has to execute at preferably imperceptible speeds---if not, I would disable it (at least during the time I'm playing the game).
+	\item[\stakeholdersME:] IF background software was actively monitoring your keystrokes, what level of input delay would cause problems for you?
+	\item[\stakeholdersPU:] A small amount of input delay would be fine if I cannot tell that it is slowing down my typing, but as soon as I can tell then it would be problematic and I would disable the app (at least during the time I'm playing the game).
 
 	\item[\stakeholdersME:] Do you use any keyboard macros, and what concerns would you have in relation to them?
-	\item[\stakeholdersPU:] Yes, I have programmable keys on my keyboard for automated text inputs---things like sending ``ggs'' in game chat. Because these macros output text faster than a human physically types, I’d be worried that \projectNameFormatted\ might mistake my keyboard for a BadUSB attack and kill my input method mid-match.
+	\item[\stakeholdersPU:] Yes, I have a couple of macros bound to my keyboard---for things like sending ``ggs'' in game chat. Because these macros output text extremely fast, I'd be worried that \projectNameFormatted\ might mistake my keyboard for a BadUSB attack right when I'm in the middle of a game.
 
-	\item[\stakeholdersME:] If an unknown USB device were plugged in, how would you want the software to alert you without crashing or breaking whatever application is active?
-	\item[\stakeholdersPU:] If I am in the middle of a full-screen game, definitely the worst thing is a popup that steals focus or minimises the active window. The daemon should preferably block the device in the background, send a non-intrusive notification, and only show an on-screen dialog if I explicitly click it or if extremely high-risk activity is detected.
+	\item[\stakeholdersME:] Say an unrecognised device gets plugged in and tries to inject inputs while you're in a match. How should the software alert you without ruining your game?
+	\item[\stakeholdersPU:] If I am in the middle of a game, definitely the worst thing would be something that steals my mouse focus. It should preferably block the device in the background while sending a notification I can view later. It should only show something on-screen if there's an extremely high risk of danger that is detected.
 
-	\item[\stakeholdersME:] How should the system handle trusting your permanent devices so you don't have to keep re-authorising them?
-	\item[\stakeholdersPU:] Once I have verified my keyboard, I never want to see a prompt for it again. It should be saved permanently so that when Windows boots up, my keyboard works instantly with zero checks, and zero delay.
+	\item[\stakeholdersME:] How should the program handle remembering your keyboard across restarts so you don't have to keep approving it?
+	\item[\stakeholdersPU:] Once I have verified my keyboard, I would not want to see a prompt for it again. It should be saved permanently so that my keyboard works immediately.
 \end{description}
 
 \subsubsection{Primary User Interview Analysis}
@@ -149,7 +149,7 @@ While Microsoft Windows is the primary target for the project---due to its domin
 \begin{itemize}
 	\item \textbf{Windows (Target):} Provides the Win32 input subsystem (\texttt{WH\_KEYBOARD\_LL} and Raw Input API), allowing suppression without custom kernel-mode drivers (which can cause severe system instability if they break).
 	\item \textbf{Linux (e.g., NixOS):} Linux does not have an equivalent global hook that can selectively suppress keystrokes across Wayland or X11 without root privileges. Instead, on Linux it requires binding to the kernel input event subsystem through \texttt{evdev} and \texttt{uinput} (\texttt{/dev/input/event*}).
-	\item \textbf{macOS:} Modern macOS versions have strict sandboxing and notarisation. Suppressing input requires Accessibility permissions, and low-level peripheral monitoring requires other complex frameworks. Notably, Apple also recently introduced their own native "USB Accessory Security" in macOS Ventura, which blocks new USB data connections until unlocked by the user.
+	\item \textbf{macOS:} Modern macOS versions have strict sandboxing and notarisation. Suppressing input requires Accessibility permissions, and low-level peripheral monitoring requires other complex frameworks. Notably, Apple also recently introduced their own native ``USB Accessory Security'' in macOS Ventura, which blocks new USB data connections until unlocked by the user.
 \end{itemize}
 
 To ensure the codebase remains extensible, \projectNameFormatted's core detection code will be separate from the code for interfacing with the OS. Only the input capture module will contain Windows-specific API calls, allowing the engine to be ported to Linux (\texttt{evdev}) in future iterations without needing to rewrite other parts of the program.
